@@ -65,6 +65,51 @@ function makeCtx(withWeb) {
   ok(unknown.length === 0, '设置页引用的配置键都在 DEFAULTS 里', unknown.join(','))
   ok(!/JSON\.parse\(\(await readBody/.test((await import('node:fs')).readFileSync(new URL('../index.js', import.meta.url), 'utf8')),
     'HTTP 处理里没有对 readBody 二次 JSON.parse')
+
+  // 主题适配：颜色令牌统一映射到 DSH 主题变量，避免硬编码浅色样式（Issue #8）
+  const cssAt = src.indexOf('const CSS = `')
+  const cssEndRel = cssAt >= 0 ? src.slice(cssAt).search(/`\r?\n\r?\n\s*class Boundary/) : -1
+  const cssEnd = cssEndRel >= 0 ? cssAt + cssEndRel : -1
+  const css = cssAt >= 0 && cssEnd > cssAt ? src.slice(cssAt, cssEnd) : ''
+  ok(css.length > 0, '设置页样式块能定位')
+  for (const [name, token] of [
+    ['--tb-bg', '--dsw-alias-bg-base'],
+    ['--tb-surface', '--dsw-alias-bg-layer-1'],
+    ['--tb-surface-alt', '--dsw-alias-bg-layer-2'],
+    ['--tb-border', '--dsw-alias-border-l2'],
+    ['--tb-border-strong', '--dsw-alias-border-l4'],
+    ['--tb-text', '--dsw-alias-label-primary'],
+    ['--tb-text-sec', '--dsw-alias-label-secondary'],
+    ['--tb-text-muted', '--dsw-alias-label-tertiary'],
+    ['--tb-primary', '--dsw-static-blue-500'],
+    ['--tb-ok', '--dsw-alias-state-success-primary'],
+    ['--tb-warn', '--dsw-alias-state-warn-primary'],
+    ['--tb-err', '--dsw-alias-state-error-primary'],
+  ]) {
+    ok(new RegExp(name + ':\\s*var\\(' + token + '\\b').test(css), name + ' 使用 ' + token)
+  }
+  for (const [name, base] of [
+    ['--tb-primary-text', '--tb-primary'],
+    ['--tb-ok-text', '--tb-ok'],
+    ['--tb-warn-text', '--tb-warn'],
+    ['--tb-err-text', '--tb-err'],
+  ]) {
+    ok(new RegExp(name + ':\\s*color-mix\\([^;]*var\\(' + base + '\\)[^;]*var\\(--tb-text\\)').test(css),
+      name + ' 与文字色混合，浅深主题下都保持对比度')
+  }
+  ok(!/color:\s*var\(--tb-(?:ok|warn|err)\)/.test(css), '状态文字使用混合后的可读色')
+  ok(!css.includes('--dsw-alias-brand-primary'), '主色没有误用前景色 --dsw-alias-brand-primary')
+  const withoutFallbacks = css.replace(/var\([^)]*#[0-9a-f]{3,8}[^)]*\)/gi, '')
+  const allowed = new Set(['#2563eb', '#3b82f6', '#fff', '#0f172a', '#e2e8f0'])
+  const hardcoded = [...withoutFallbacks.matchAll(/#[0-9a-f]{3,8}\b/gi)]
+    .map((m) => m[0].toLowerCase())
+    .filter((c) => !allowed.has(c))
+  ok(hardcoded.length === 0, '样式块没有残留硬编码浅色', [...new Set(hardcoded)].join(','))
+  const rest = src.slice(cssEnd)
+  const inlineColors = rest.match(/#[0-9a-f]{3,8}\b|rgba?\(/gi) || []
+  ok(inlineColors.length === 0, 'JS 内联样式没有硬编码颜色', inlineColors.join(','))
+  const rawInline = rest.match(/color:\s*'var\(--tb-(?:primary|ok|warn|err)\)'/g) || []
+  ok(rawInline.length === 0, 'JS 内联状态文字使用可读的 text 色', rawInline.join(','))
 }
 
 // 场景 A：headless（没有 webServer）
